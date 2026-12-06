@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Launch Radar — pre-token protocols ranked by expected value</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="mark" aria-hidden="true"><span></span></div>
+    <div>
+      <h1>Token Launch Radar</h1>
+      <p class="sub">Pre-token protocols ranked by expected value: conditional token value &times; launch odds.</p>
+    </div>
+  </div>
+  <div class="snapmeta" id="snapmeta"></div>
+</header>
+
+<section class="integrity" id="integrity" aria-label="Coverage and integrity"></section>
+
+<section class="cover" aria-label="Evidence">
+  <div class="kpis" id="kpis"></div>
+  <div class="formula">
+    <strong>How to read a row:</strong>
+    <span><b>Conditional value</b> is what the fitted market model pays for a token like this today.</span>
+    <span><b>Launch odds</b> is how often peers of this size, age and category already record a token.</span>
+    <span><b>Expected value</b> is their product, and the board ranks by it.</span>
+    <span><b>Farm net/hr</b> prices one stated $1,000, twelve-week farming scenario after gas.</span>
+  </div>
+</section>
+
+<section class="controls" aria-label="Board controls">
+  <label class="ctl grow">Search
+    <input id="q" type="search" placeholder="Protocol, slug or category" autocomplete="off">
+  </label>
+  <label class="ctl">Category
+    <select id="cat"></select>
+  </label>
+  <label class="ctl">Chain
+    <select id="chain"></select>
+  </label>
+  <label class="ctl">Farm verdict
+    <select id="verdict">
+      <option value="">All verdicts</option>
+      <option>Farm hard</option>
+      <option>Farm</option>
+      <option>Selective</option>
+      <option>Watch</option>
+      <option>Skip</option>
+    </select>
+  </label>
+  <label class="ctl check"><input id="watchOnly" type="checkbox"> Watchlist only</label>
+  <label class="ctl">Sort by
+    <select id="sort">
+      <option value="rank">Rank (expected value)</option>
+      <option value="conditional">Conditional value</option>
+      <option value="odds">Launch odds</option>
+      <option value="tvl">TVL</option>
+      <option value="growth">7-day growth</option>
+      <option value="net">Farm net per hour</option>
+    </select>
+  </label>
+  <div class="viewtoggle" role="group" aria-label="View">
+    <button id="viewBoard" class="on" type="button">Pre-token board</button>
+    <button id="viewLive" type="button">Live market</button>
+  </div>
+  <p class="count" id="count"></p>
+</section>
+
+<main class="layout">
+  <section class="boardwrap" aria-label="Ranked board">
+    <table class="board" id="boardTable">
+      <thead>
+        <tr>
+          <th>#</th><th>Protocol</th><th>Category</th><th class="num">TVL</th><th class="num">7d</th>
+          <th class="num">Age</th><th class="num">Conditional</th><th>Launch odds</th>
+          <th class="num">Expected</th><th class="num">Farm net/hr</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div id="liveWrap" hidden>
+      <p class="liveNote">These protocols already record a token, so the market has priced them. They train the value model and are never mixed into the pre-token ranking.</p>
+      <table class="board">
+        <thead><tr><th>#</th><th>Protocol</th><th>Category</th><th class="num">TVL</th><th class="num">Market cap</th><th class="num">Mcap / TVL</th><th class="num">7d</th></tr></thead>
+        <tbody id="liveRows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <aside class="detail" id="detail" aria-label="Protocol detail"></aside>
+</main>
+
+<section class="method" aria-label="Methodology and validation">
+  <h2>Methodology</h2>
+  <div class="methodGrid">
+    <article>
+      <h3>Conditional value model</h3>
+      <p>A Huber-robust ridge regression of log<sub>10</sub>(market cap) fitted on the live protocols that report a market cap. Features: a log-TVL size curve with hinges at $10M, $316M and $3.2B (the market pays a shrinking multiple as protocols grow), clipped seven-day growth, log age with an unknown-age flag, chain reach, Ethereum and Solana presence, category-group effects, and shrunk peer means for the protocol's category and size band. Huber weights stop a few very large caps from dragging the curve. The output is a conditional value: what a token with this record would be worth if it traded today.</p>
+    </article>
+    <article>
+      <h3>Launch odds model</h3>
+      <p>A ridge logistic regression for whether a protocol records a token, fitted on every protocol in the snapshot. It uses the same size, growth and age terms plus shrunk peer launch rates by category, size band, age band and category-by-size cell, each computed leave-one-out for training rows so no protocol grades itself. Age is the strongest single signal in the snapshot: older protocols far more often record a token, which is why a large, old, still-tokenless protocol scores as overdue rather than unlikely.</p>
+    </article>
+    <article>
+      <h3>Ranking and coverage</h3>
+      <p>Every snapshot protocol is counted. Protocols that record a token (416) are set aside as the live market. Pre-token protocols that are wrapped, staked, bridged or exchange products, or versioned pools of another protocol, are excluded with the reason shown in the integrity strip. Every remaining pre-token protocol is ranked by expected value, so the house watchlist is a floor the board covers in full, never the whole board. Language matters: the snapshot can only show that a protocol <em>records</em> no token, never that it has none.</p>
+    </article>
+    <article>
+      <h3>Farm economics</h3>
+      <p>One standard scenario prices every farm plan: a $1,000 position (a $5,000 variant is shown in each detail view), twelve weeks, two 15-minute sessions a week plus 45 minutes of setup, 27 transactions on the cheapest chain the snapshot lists for the protocol. The reward pool assumes a community allocation of 10% of expected value, split 55% by capital share of TVL and 45% by sustained activity across 5,000 active farmers (activity weight grows with the square root of position), discounted to 90% for consistency. Net per hour subtracts gas and divides by the 6.75 hours the plan takes. It is an illustrative comparison, not a promise: the snapshot carries no points, yield or airdrop data.</p>
+    </article>
+  </div>
+
+  <h3>Held-out validation, measured by this program at run time</h3>
+  <div id="validation"></div>
+
+  <h3>The size curve the market actually pays</h3>
+  <p class="muted">Median market-cap-to-TVL multiple of live protocols by TVL band. The multiple falls as protocols grow, which is why a flat multiple of TVL would misprice both ends of the board.</p>
+  <div id="sizecurve"></div>
+
+  <h3>Category peers</h3>
+  <div id="catpeers"></div>
+
+  <h3>What drives launch odds</h3>
+  <div id="drivers"></div>
+
+  <h3>Integrity: who was excluded and why</h3>
+  <p class="muted">Of the 342 protocols that record no token, 145 are products of tokens that already trade or pools of another protocol. They are counted here and never ranked as launch candidates.</p>
+  <div id="exclusions"></div>
+
+  <h3>Limits</h3>
+  <p>The snapshot is one frozen DefiLlama fetch: seven-day growth is noisy, 113 protocols carry no listing date, and market cap is reported for only part of the live set, so the value model learns from the protocols that report one. Conditional values are medians of a wide market distribution, not point forecasts; the held-out median error above says by how much. Nothing here predicts whether or when any protocol issues a token.</p>
+</section>
+
+<footer>
+  <p id="footline"></p>
+  <p>Implied values are this entry's model claim, derived only from the sealed snapshot. Farming any protocol carries smart-contract, bridge and market risk; verify every contract through official channels before depositing.</p>
+</footer>
+
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
