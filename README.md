@@ -11,9 +11,12 @@ Every board row is one claim with three fitted parts: implied value =
 TVL × fitted size-curve multiple × peer token odds. Both halves are
 fitted on the snapshot's own figures; a term is kept only if it improves
 held-out error on two 5-fold cross-validations and on a walk-forward
-split. The printed P25–P75 and P10–P90 bands are conformal quantiles of
-pooled held-out residuals, with measured coverage reported next to the
-stated level. Farm plans are costed pro-rata models: drop share ×
+split. The printed P25–P75 and P10–P90 bands are normalized conformal
+quantiles of 239 held-out residuals (leave-one-out, expanding-window
+time and 5-fold), widened per row where the category has few priced
+peers and at the outer edge by a heavy-tail Student-t fit; measured
+walk-forward, rolling-origin and leave-one-out coverage is reported
+next to the stated level. Farm plans are costed pro-rata models: drop share ×
 position/TVL, minus chain fees, against a T-bill carry on the position
 actually priced.
 

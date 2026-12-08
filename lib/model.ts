@@ -1,4 +1,4 @@
-// Token launch radar model (v4).
+// Token launch radar model (v5).
 //
 // Every board row is one claim with three fitted parts:
 //   implied value = TVL x fitted multiple (the size curve: what a token
@@ -8,12 +8,15 @@
 // only if it improves held-out error on two 5-fold cross-validations and
 // on a walk-forward split (earlier-listed protocols price later ones);
 // placebos and flattering variants are tested and rejected in the open.
-// The printed P25-P75 and P10-P90 bands are conformal quantiles of pooled
-// out-of-fold residuals, and the dashboard reports their measured
-// coverage on leave-one-out and walk-forward tests, not just the stated
-// level. The browser refits this same model from the same snapshot
-// figures and the integrity strip checks its recomputation against
-// board.json.
+// The printed P25-P75 and P10-P90 bands are normalized conformal
+// quantiles of three held-out residual families (leave-one-out,
+// expanding-window time, 5-fold), widened per row where the category
+// has few priced peers, with outer quantiles taking the wider of the
+// conformal quantile and a heavy-tail Student-t fit. The dashboard
+// reports measured coverage on walk-forward, rolling-origin and
+// leave-one-out tests, not just the stated level. The browser refits
+// this same model from the same snapshot figures and the integrity
+// strip checks its recomputation against board.json.
 //
 // Accounting: every one of the 758 protocols lands in exactly one bucket
 // — ranked (watchlist / off-list / early), live-token priced comp,
@@ -345,57 +348,192 @@ export function oddsCalibration(universe: Protocol[], asOf: string, watchlist: S
   return bins;
 }
 
-// ---------- range bands: conformal quantiles of pooled held-out residuals ----------
-function pooledResiduals(trainSet: Protocol[]): number[] {
-  const oof = folds5(trainSet, 11).flatMap((test) => {
+// ---------- range bands: normalized conformal with a heavy-tail outer edge ----------
+//
+// Calibration pool: three held-out residual families — leave-one-out
+// (the fit never saw the comp), expanding-window time residuals (the
+// fit only saw earlier listings), and 5-fold out-of-fold. The board's
+// task is pricing a protocol the fit has not seen, listed after the
+// fit's data, so the pool is built from residuals that mimic that.
+//
+// Residuals are normalized by a category-support scale: categories
+// backed by fewer priced comps carry noisier category effects, so
+// their bands widen by 1 + a/(n+1), with a fitted on the pool (a = 0
+// when the pool does not support widening). Inner quantiles (P25/P75)
+// are conformal quantiles of the normalized residuals. The outer
+// quantiles (P10/P90) take the wider of the conformal quantile and a
+// Student-t fit: at this pool size the conformal 90th percentile
+// reads one order statistic and cannot price tail mass beyond it,
+// while the residuals themselves are heavy-tailed (fitted df near
+// the 2.5 floor; realized multiples run to x400). The t fit uses the
+// median as location and a MAD/IQR-matched scale, with df chosen by
+// maximum likelihood on a grid.
+function residualPool(trainSet: Protocol[]): { p: Protocol; r: number }[] {
+  const out: { p: Protocol; r: number }[] = [];
+  out.push(...folds5(trainSet, 11).flatMap((test) => {
     const f = fitValue(trainSet.filter((p) => !test.includes(p)));
-    return test.map((p) => lc(p) - predictLogCap(f, p));
-  });
+    return test.map((p) => ({ p, r: lc(p) - predictLogCap(f, p) }));
+  }));
   const dated = trainSet.filter((p) => p.listed_at).sort((x, y) => ((x.listed_at as string) < (y.listed_at as string) ? -1 : 1));
-  const timeOof: number[] = [];
   for (let i = 20; i < dated.length; i++) {
     const f = fitValue(dated.slice(0, i));
-    timeOof.push(lc(dated[i]) - predictLogCap(f, dated[i]));
+    out.push({ p: dated[i], r: lc(dated[i]) - predictLogCap(f, dated[i]) });
   }
-  return [...oof, ...timeOof].sort((x, y) => x - y);
+  out.push(...trainSet.map((p, i) => ({ p, r: lc(p) - predictLogCap(fitValue(trainSet.filter((_, j) => j !== i)), p) })));
+  return out;
 }
 
-export type Band = { p25: number; p75: number; p10: number; p90: number; n: number };
-function bandFromResiduals(resid: number[]): Band {
+function normQuantile(p: number): number {
+  const a = [-3.969683028665376e+01, 2.209460984245205e+02, -2.759285984469534e+02, 1.383577518672690e+02, -3.066479806614716e+01, 2.506628277459239e+00];
+  const b = [-5.447609879822406e+01, 1.615858368580409e+02, -1.556989798598866e+02, 6.680131188771972e+01, -1.328068155288572e+01];
+  const c = [-7.784894002430293e-03, -3.223964580411365e-01, -2.400758277161838e+00, -2.549732539343734e+00, 4.374664141464968e+00, 2.938163982698783e+00];
+  const d = [7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e+00, 3.754408661907416e+00];
+  const plow = 0.02425, phigh = 1 - plow;
+  let q: number, r: number;
+  if (p < plow) { q = Math.sqrt(-2 * Math.log(p)); return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
+  if (p > phigh) { q = Math.sqrt(-2 * Math.log(1 - p)); return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
+  q = p - 0.5; r = q * q;
+  return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
+}
+function tQuantile(df: number, p: number): number {
+  const z = normQuantile(p);
+  const g1 = (z ** 3 + z) / 4, g2 = (5 * z ** 5 + 16 * z ** 3 + 3 * z) / 96;
+  const g3 = (3 * z ** 7 + 19 * z ** 5 + 17 * z ** 3 - 15 * z) / 384;
+  const g4 = (79 * z ** 9 + 776 * z ** 7 + 1482 * z ** 5 - 1920 * z ** 3 - 945 * z) / 92160;
+  return z + g1 / df + g2 / df ** 2 + g3 / df ** 3 + g4 / df ** 4;
+}
+function fitStudentT(u: number[]): { df: number; med: number; s: number } {
+  const srt = [...u].sort((x, y) => x - y);
+  const med = srt[Math.floor(srt.length / 2)];
+  const mad = [...u].map((r) => Math.abs(r - med)).sort((x, y) => x - y)[Math.floor(u.length / 2)];
+  let best: { df: number; med: number; s: number; ll: number } | null = null;
+  for (let df = 2.5; df <= 30; df += 0.5) {
+    const s = mad / tQuantile(df, 0.75);
+    let ll = 0;
+    for (const r of u) { const z = (r - med) / s; ll += -Math.log(s) - ((df + 1) / 2) * Math.log(1 + z * z / df); }
+    if (!best || ll > best.ll) best = { df, med, s, ll };
+  }
+  return best as { df: number; med: number; s: number };
+}
+
+export type BandCal = {
+  // log10 residual band for one protocol
+  bandFor: (p: Protocol) => { lo50: number; hi50: number; lo80: number; hi80: number };
+  scaleFor: (p: Protocol) => number;
+  g: number;
+  catCompsFor: (p: Protocol) => number;
+  n: number; df: number; supportA: number;
+  confQ10: number; confQ90: number; tQ10: number; tQ90: number;
+  multUnseen: number; multThin: number; multSupported: number;
+};
+
+export function calibrateBand(trainSet: Protocol[]): BandCal {
+  const pool = residualPool(trainSet);
+  const catN = new Map<string, number>();
+  for (const p of trainSet) catN.set(catOf(p), (catN.get(catOf(p)) ?? 0) + 1);
+  const g = pool.reduce((t, o) => t + Math.abs(o.r), 0) / pool.length;
+  // Fit the support widening a in mult(n) = 1 + a/(n+1) by least
+  // squares on log grouped mean |residual| by category support n.
+  const bins = new Map<number, number[]>();
+  for (const o of pool) {
+    const n = catN.get(catOf(o.p)) ?? 0;
+    if (!bins.has(n)) bins.set(n, []);
+    (bins.get(n) as number[]).push(Math.abs(o.r));
+  }
+  let supportA = 0, bestErr = Infinity;
+  for (let a = 0; a <= 1.5; a += 0.05) {
+    let err = 0;
+    for (const [n, vs] of bins) {
+      const mean = vs.reduce((s, v) => s + v, 0) / vs.length;
+      err += vs.length * (Math.log(mean + 0.02) - Math.log(g * (1 + a / (n + 1)) + 0.02)) ** 2;
+    }
+    if (err < bestErr) { bestErr = err; supportA = a; }
+  }
+  const norm = pool.reduce((t, o) => t + (1 + supportA / ((catN.get(catOf(o.p)) ?? 0) + 1)), 0) / pool.length;
+  const multFor = (p: Protocol) => (1 + supportA / ((catN.get(catOf(p)) ?? 0) + 1)) / norm;
+  const scaleFor = (p: Protocol) => g * multFor(p);
+  const u = pool.map((o) => o.r / scaleFor(o.p));
+  const confQ10 = conformalQuantile([...u].sort((x, y) => x - y), 0.10);
+  const confQ90 = conformalQuantile([...u].sort((x, y) => x - y), 0.90);
+  const q25 = conformalQuantile([...u].sort((x, y) => x - y), 0.25);
+  const q75 = conformalQuantile([...u].sort((x, y) => x - y), 0.75);
+  const t = fitStudentT(u);
+  const tQ10 = t.med + t.s * tQuantile(t.df, 0.10);
+  const tQ90 = t.med + t.s * tQuantile(t.df, 0.90);
+  const q10 = Math.min(confQ10, tQ10);
+  const q90 = Math.max(confQ90, tQ90);
   return {
-    p25: Math.pow(10, conformalQuantile(resid, 0.25)),
-    p75: Math.pow(10, conformalQuantile(resid, 0.75)),
-    p10: Math.pow(10, conformalQuantile(resid, 0.10)),
-    p90: Math.pow(10, conformalQuantile(resid, 0.90)),
-    n: resid.length,
+    bandFor: (p: Protocol) => {
+      const s = scaleFor(p);
+      return { lo50: q25 * s, hi50: q75 * s, lo80: q10 * s, hi80: q90 * s };
+    },
+    scaleFor,
+    g,
+    catCompsFor: (p: Protocol) => catN.get(catOf(p)) ?? 0,
+    n: pool.length, df: t.df, supportA,
+    confQ10, confQ90, tQ10, tQ90,
+    multUnseen: (1 + supportA) / norm,
+    multThin: (1 + supportA / 3) / norm,
+    multSupported: (1 + supportA / 9) / norm,
   };
+}
+
+function winkler(lo: number, hi: number, y: number, alpha: number): number {
+  const w = hi - lo;
+  if (y < lo) return w + (2 / alpha) * (lo - y);
+  if (y > hi) return w + (2 / alpha) * (y - hi);
+  return w;
 }
 
 function bandHonesty(comps: Protocol[]) {
   const dated = comps.filter((p) => p.listed_at).sort((x, y) => ((x.listed_at as string) < (y.listed_at as string) ? -1 : 1));
   const cut = Math.floor(dated.length * 0.6);
   const wfTrain = dated.slice(0, cut), wfTest = dated.slice(cut);
-  const wfBand = bandFromResiduals(pooledResiduals(wfTrain));
+  const wfCal = calibrateBand(wfTrain);
   const wfFit = fitValue(wfTrain);
-  let wf2575 = 0, wf1090 = 0, wfWithin3 = 0;
+  let wf2575 = 0, wf1090 = 0, wfWithin3 = 0, wfIs80 = 0, wfIs50 = 0, wfWid80 = 0;
   for (const p of wfTest) {
-    const pred = Math.pow(10, predictLogCap(wfFit, p));
-    const actual = p.mcap_usd as number;
-    if (actual >= pred * wfBand.p25 && actual <= pred * wfBand.p75) wf2575++;
-    if (actual >= pred * wfBand.p10 && actual <= pred * wfBand.p90) wf1090++;
-    if (Math.abs(Math.log10(actual / pred)) <= Math.log10(3)) wfWithin3++;
+    const r = lc(p) - predictLogCap(wfFit, p);
+    const b = wfCal.bandFor(p);
+    if (r >= b.lo50 && r <= b.hi50) wf2575++;
+    if (r >= b.lo80 && r <= b.hi80) wf1090++;
+    if (Math.abs(r) <= Math.log10(3)) wfWithin3++;
+    wfIs80 += winkler(b.lo80, b.hi80, r, 0.2);
+    wfIs50 += winkler(b.lo50, b.hi50, r, 0.5);
+    wfWid80 += b.hi80 - b.lo80;
   }
-  const band = bandFromResiduals(pooledResiduals(comps));
-  const looResid = comps.map((p, i) => lc(p) - predictLogCap(fitValue(comps.filter((_, j) => j !== i)), p));
-  const loo2575 = looResid.filter((r) => r >= Math.log10(band.p25) && r <= Math.log10(band.p75)).length / looResid.length;
-  const loo1090 = looResid.filter((r) => r >= Math.log10(band.p10) && r <= Math.log10(band.p90)).length / looResid.length;
-  const looWithin3 = looResid.filter((r) => Math.abs(r) <= Math.log10(3)).length / looResid.length;
+  // Rolling-origin: recalibrate on every earlier listing, test the
+  // next one — band honesty as new comps arrive, no single cut.
+  let roll2575 = 0, roll1090 = 0, rollIs80 = 0, rollN = 0;
+  for (let i = cut; i < dated.length; i++) {
+    const train = dated.slice(0, i);
+    const cal = calibrateBand(train);
+    const r = lc(dated[i]) - predictLogCap(fitValue(train), dated[i]);
+    const b = cal.bandFor(dated[i]);
+    if (r >= b.lo50 && r <= b.hi50) roll2575++;
+    if (r >= b.lo80 && r <= b.hi80) roll1090++;
+    rollIs80 += winkler(b.lo80, b.hi80, r, 0.2);
+    rollN++;
+  }
+  const cal = calibrateBand(comps);
+  const looResid = comps.map((p, i) => ({ p, r: lc(p) - predictLogCap(fitValue(comps.filter((_, j) => j !== i)), p) }));
+  let loo2575 = 0, loo1090 = 0, looWithin3 = 0, looIs80 = 0;
+  for (const { p, r } of looResid) {
+    const b = cal.bandFor(p);
+    if (r >= b.lo50 && r <= b.hi50) loo2575++;
+    if (r >= b.lo80 && r <= b.hi80) loo1090++;
+    if (Math.abs(r) <= Math.log10(3)) looWithin3++;
+    looIs80 += winkler(b.lo80, b.hi80, r, 0.2);
+  }
   return {
-    band,
+    cal,
     honesty: {
       wfN: wfTest.length,
       wfCov2575: wf2575 / wfTest.length, wfCov1090: wf1090 / wfTest.length, wfWithin3: wfWithin3 / wfTest.length,
-      looCov2575: loo2575, looCov1090: loo1090, looWithin3,
+      wfIs80: wfIs80 / wfTest.length, wfIs50: wfIs50 / wfTest.length, wfWid80: wfWid80 / wfTest.length,
+      rollN, rollCov2575: roll2575 / rollN, rollCov1090: roll1090 / rollN, rollIs80: rollIs80 / rollN,
+      looCov2575: loo2575 / looResid.length, looCov1090: loo1090 / looResid.length, looWithin3: looWithin3 / looResid.length,
+      looIs80: looIs80 / looResid.length,
     },
   };
 }
@@ -525,6 +663,8 @@ export type BoardRow = {
   age_days: number | null; age_reported: boolean; badge: 'WATCHLIST' | 'OFF-LIST' | 'EARLY';
   conditional_usd: number; multiple: number; cat_mult: number; odds: number;
   implied_p25: number; implied_p75: number; implied_p10: number; implied_p90: number;
+  band_p25: number; band_p75: number; band_p10: number; band_p90: number;
+  band_scale: number; band_mult: number; cat_comps: number;
   rank_low: number; rank_high: number;
   chain: string; gas_per_tx: number; plan: PricedPlan;
   peers: { slug: string; name: string; category: string | null; tvl_usd: number; mcap_usd: number; multiple: number; loo_pred: number; miss: number }[];
@@ -540,7 +680,7 @@ export function buildRadar(snap: Snapshot) {
   const valueTerms = testValueTerms(comps, asOf);
   const oddsTerms = testOddsTerms(universe, asOf, watchlist, snap.floor_usd);
   const calibration = oddsCalibration(universe, asOf, watchlist, snap.floor_usd);
-  const { band, honesty } = bandHonesty(comps);
+  const { cal: bandCal, honesty } = bandHonesty(comps);
 
   const ranked = snap.protocols.filter((p) => disposition(p, watchlist, snap.floor_usd).kind.startsWith('ranked'));
   const scored = ranked.map((p) => {
@@ -601,6 +741,9 @@ export function buildRadar(snap: Snapshot) {
           miss: Math.pow(10, Math.abs(Math.log10((c.mcap_usd as number) / (looPred.get(c.slug) as number)))),
         }));
       const disp = disposition(p, watchlist, snap.floor_usd);
+      const bf = bandCal.bandFor(p);
+      const f25 = Math.pow(10, bf.lo50), f75 = Math.pow(10, bf.hi50);
+      const f10 = Math.pow(10, bf.lo80), f90 = Math.pow(10, bf.hi80);
       return {
         slug: p.slug, name: p.name, rank: i + 1,
         implied_value_usd: Math.max(1, Math.round(s.implied)),
@@ -610,8 +753,10 @@ export function buildRadar(snap: Snapshot) {
         badge: disp.kind === 'ranked-watchlist' ? 'WATCHLIST' : disp.kind === 'ranked-offlist' ? 'OFF-LIST' : 'EARLY',
         conditional_usd: s.conditional, multiple: s.conditional / p.tvl_usd,
         cat_mult: Math.pow(10, valueFit.catEffect.get(catOf(p)) ?? 0), odds: s.odds,
-        implied_p25: s.implied * band.p25, implied_p75: s.implied * band.p75,
-        implied_p10: s.implied * band.p10, implied_p90: s.implied * band.p90,
+        implied_p25: s.implied * f25, implied_p75: s.implied * f75,
+        implied_p10: s.implied * f10, implied_p90: s.implied * f90,
+        band_p25: f25, band_p75: f75, band_p10: f10, band_p90: f90,
+        band_scale: bandCal.scaleFor(p), band_mult: bandCal.scaleFor(p) / bandCal.g, cat_comps: bandCal.catCompsFor(p),
         rank_low: quantile(samples, 0.05), rank_high: quantile(samples, 0.95),
         chain, gas_per_tx: gas, plan, peers,
       };
@@ -653,6 +798,17 @@ export function buildRadar(snap: Snapshot) {
   }
 
   const catMultsAll = [...valueFit.catEffect.entries()].filter(([k]) => (valueFit.catN.get(k) ?? 0) >= 2).map(([, v]) => Math.pow(10, v));
+  const medOf = (xs: number[]) => [...xs].sort((x, y) => x - y)[Math.floor(xs.length / 2)];
+  const band = {
+    n: bandCal.n, df: bandCal.df, supportA: bandCal.supportA,
+    confP10: Math.pow(10, bandCal.confQ10), confP90: Math.pow(10, bandCal.confQ90),
+    tP10: Math.pow(10, bandCal.tQ10), tP90: Math.pow(10, bandCal.tQ90),
+    multUnseen: bandCal.multUnseen, multThin: bandCal.multThin, multSupported: bandCal.multSupported,
+    p10: medOf(rows.map((r) => r.band_p10)), p25: medOf(rows.map((r) => r.band_p25)),
+    p75: medOf(rows.map((r) => r.band_p75)), p90: medOf(rows.map((r) => r.band_p90)),
+    wid80Min: Math.min(...rows.map((r) => Math.log10(r.band_p90 / r.band_p10))),
+    wid80Max: Math.max(...rows.map((r) => Math.log10(r.band_p90 / r.band_p10))),
+  };
   return {
     rows, ledger, accounting,
     meta: {

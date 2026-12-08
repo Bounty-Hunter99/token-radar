@@ -82,7 +82,7 @@ process.stdout.write(
 );
 process.stdout.write(
   `token radar: value terms kept ${keptValue}/${radar.meta.valueTerms.length}, odds terms kept ${keptOdds}/${radar.meta.oddsTerms.length}, ` +
-  `walk-forward band coverage ${(radar.meta.honesty.wfCov2575 * 100).toFixed(0)}%/${(radar.meta.honesty.wfCov1090 * 100).toFixed(0)}%, ` +
+  `walk-forward band coverage ${(radar.meta.honesty.wfCov2575 * 100).toFixed(0)}%/${(radar.meta.honesty.wfCov1090 * 100).toFixed(0)}%, rolling-origin ${(radar.meta.honesty.rollCov1090 * 100).toFixed(0)}%, ` +
   `farm now ${radar.meta.farmNow}, marginal ${radar.meta.marginal}, skip ${radar.meta.skip}\n`,
 );
 process.stdout.write(`token radar: wrote board.json, data.js, dashboard, screenshots and dossier.json (${dossier.length} bytes) to ${outDir}\n`);

@@ -145,7 +145,7 @@ function renderKpis() {
     kpi('Out-of-sample miss', '×' + vt[1].wfMiss.toFixed(2),
       'walk-forward median miss; leave-one-out ×' + vt[1].looMiss.toFixed(2) + ' on ' + M.comps + ' priced comps') +
     kpi('Range honesty', pct(h.wfCov2575) + ' / ' + pct(h.wfCov1090),
-      'printed 50% / 80% bands, measured walk-forward (n=' + h.wfN + '); LOO ' + pct(h.looCov2575) + ' / ' + pct(h.looCov1090)) +
+      'printed 50% / 80% bands, measured walk-forward (n=' + h.wfN + '); rolling-origin ' + pct(h.rollCov2575) + ' / ' + pct(h.rollCov1090) + '; LOO ' + pct(h.looCov2575) + ' / ' + pct(h.looCov1090)) +
     kpi('Token odds · Brier', lastOdds.wf.toFixed(3),
       'walk-forward Brier (AUC ' + lastOdds.wfAuc.toFixed(3) + '); 5-fold CV ' + lastOdds.cvA.toFixed(3) + ' / ' + lastOdds.cvB.toFixed(3) + ', base rate ' + M.oddsBase.toFixed(3)) +
     kpi('Terms survived', keptV + '/' + vt.length + ' · ' + keptO + '/' + oddsTested.length,
@@ -227,15 +227,16 @@ function renderModelPanels() {
     '<table class="mini"><tr><th>Predicted band</th><th class="num">Mean pred.</th><th class="num">Observed</th><th class="num">n</th></tr>' + calRows + '</table></div>';
   const honestyPanel =
     '<div class="panel"><h3>Range honesty · fitted size curve</h3><h4>Do the printed bands say what they say?</h4>' +
-    '<table class="mini"><tr><th>Band</th><th class="num">Stated</th><th class="num">Walk-fwd</th><th class="num">LOO</th></tr>' +
-    '<tr><td>P25–P75</td><td class="num">50%</td><td class="num">' + pct(h.wfCov2575) + '</td><td class="num">' + pct(h.looCov2575) + '</td></tr>' +
-    '<tr><td>P10–P90</td><td class="num">80%</td><td class="num">' + pct(h.wfCov1090) + '</td><td class="num">' + pct(h.looCov1090) + '</td></tr>' +
-    '<tr><td>Within ×3 of cap</td><td class="num">—</td><td class="num">' + pct(h.wfWithin3) + '</td><td class="num">' + pct(h.looWithin3) + '</td></tr></table>' +
+    '<table class="mini"><tr><th>Band</th><th class="num">Stated</th><th class="num">Walk-fwd</th><th class="num">Rolling</th><th class="num">LOO</th></tr>' +
+    '<tr><td>P25–P75</td><td class="num">50%</td><td class="num">' + pct(h.wfCov2575) + '</td><td class="num">' + pct(h.rollCov2575) + '</td><td class="num">' + pct(h.looCov2575) + '</td></tr>' +
+    '<tr><td>P10–P90</td><td class="num">80%</td><td class="num">' + pct(h.wfCov1090) + '</td><td class="num">' + pct(h.rollCov1090) + '</td><td class="num">' + pct(h.looCov1090) + '</td></tr>' +
+    '<tr><td>Within ×3 of cap</td><td class="num">—</td><td class="num">' + pct(h.wfWithin3) + '</td><td class="num">—</td><td class="num">' + pct(h.looWithin3) + '</td></tr></table>' +
     '<p class="fine">Multiple ×' + vf.multipleAt100M.toFixed(3) + ' at $100M TVL · log-cap slope ' + vf.b.toFixed(3) + ' ± ' + vf.bSe.toFixed(3) +
     ' · intercept ' + vf.a.toFixed(3) + ' ± ' + vf.aSe.toFixed(3) + ' · category ×' + vf.catMultMin.toFixed(2) + '–×' + vf.catMultMax.toFixed(2) +
-    ' (200 bootstrap refits). Bands are conformal quantiles of ' + b.n + ' pooled held-out residuals (5-fold out-of-fold + expanding-window time residuals): P10 ×' + b.p10.toFixed(2) + ', P90 ×' + b.p90.toFixed(1) + '.</p>' +
-    '<p class="fine">Reading it: the size curve is the signal — growth, age and chain count were tested and did not earn a place in the cap, so the board does not pretend they price a launch. ' +
-    'The bands are honest but wide: a ×' + M.valueTerms[1].looMiss.toFixed(1) + ' median miss is what the snapshot supports, and every row shows its range rather than hiding it.</p></div>';
+    ' (200 bootstrap refits). Bands are normalized conformal quantiles of ' + b.n + ' held-out residuals — leave-one-out, expanding-window time and 5-fold — scaled per row by category support (×' + b.multUnseen.toFixed(2) + ' where no priced peer shares the category, ×' + b.multSupported.toFixed(2) + ' where eight or more do). ' +
+    'Outer edges take the wider of the conformal quantile and a Student-t fit (df=' + b.df + '): the residuals are heavy-tailed — realized multiples run to ×400 — and a conformal 90th percentile cannot price tail mass beyond its own order statistic. Median row: P10 ×' + b.p10.toFixed(2) + ', P90 ×' + b.p90.toFixed(1) + '.</p>' +
+    '<p class="fine">Reading it: walk-forward and rolling-origin coverage sit on the stated level (' + pct(h.wfCov1090) + ' on an 80% band); leave-one-out overcovers (' + pct(h.looCov1090) + ') because the band is priced for later listings and same-era predictions are easier than the time extrapolation this board makes. ' +
+    'Interval score, lower is better: walk-forward ' + h.wfIs80.toFixed(2) + ', rolling-origin ' + h.rollIs80.toFixed(2) + '. The bands are honest but wide: a ×' + M.valueTerms[1].looMiss.toFixed(1) + ' median miss is what the snapshot supports, and every row shows its range rather than hiding it.</p></div>';
   $('model-panels').innerHTML = valuePanel + oddsPanel + honestyPanel;
 }
 
@@ -360,7 +361,7 @@ function scatterSvg(row) {
   const xMin = 6.5, xMax = 10.6, yMin = 5.5, yMax = 10.6;
   const X = (v) => padL + ((v - xMin) / (xMax - xMin)) * (W - padL - padR);
   const Y = (v) => H - padB - ((v - yMin) / (yMax - yMin)) * (H - padT - padB);
-  const vf = M.valueFit, b = M.band;
+  const vf = M.valueFit;
   const curve = (mult) => {
     const pts = [];
     for (let x = xMin; x <= xMax; x += 0.2) pts.push(X(x).toFixed(1) + ',' + Y(vf.a + vf.b * x + Math.log10(mult)).toFixed(1));
@@ -374,8 +375,8 @@ function scatterSvg(row) {
     '<text x="' + (padL - 6) + '" y="' + (Y(g) + 3) + '" font-size="10" fill="#5b6b7a" text-anchor="end">$' + (g === 7 ? '10M' : g === 8 ? '100M' : g === 9 ? '1B' : '10B') + '</text>').join('');
   const px = X(lt({ tvl_usd: row.tvl_usd })), py = Y(Math.log10(row.conditional_usd));
   return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Size curve scatter">' + grid +
-    '<polyline points="' + curve(b.p75) + '" fill="none" stroke="#b8ab8a" stroke-dasharray="3 3"/>' +
-    '<polyline points="' + curve(b.p25) + '" fill="none" stroke="#b8ab8a" stroke-dasharray="3 3"/>' +
+    '<polyline points="' + curve(row.band_p75) + '" fill="none" stroke="#b8ab8a" stroke-dasharray="3 3"/>' +
+    '<polyline points="' + curve(row.band_p25) + '" fill="none" stroke="#b8ab8a" stroke-dasharray="3 3"/>' +
     '<polyline points="' + curve(1) + '" fill="none" stroke="#14713c" stroke-width="2"/>' + dots +
     '<line x1="' + px + '" y1="' + py + '" x2="' + px + '" y2="' + Y(Math.log10(row.implied_value_usd)) + '" stroke="#b3261e" stroke-dasharray="2 2"/>' +
     '<circle cx="' + px + '" cy="' + py + '" r="4.5" fill="#b3261e"/>' +
@@ -426,7 +427,7 @@ function renderDetail(slug) {
     '<table class="mini"><tr><th>Step</th><th class="num">×</th><th class="num">Running</th><th>Evidence</th></tr>' +
     '<tr><td>TVL</td><td class="num">—</td><td class="num">' + money(row.tvl_usd) + '</td><td>snapshot figure, ' + esc(row.chain) + ' is its cheapest chain</td></tr>' +
     '<tr><td>Size curve</td><td class="num">×' + (row.conditional_usd / row.tvl_usd / row.cat_mult).toFixed(2) + '</td><td class="num">' + money(row.tvl_usd * (row.conditional_usd / row.tvl_usd / row.cat_mult)) + '</td><td>multiple ×' + vf.multipleAt100M.toFixed(3) + ' at $100M TVL · slope ' + vf.b.toFixed(3) + ' · LOO miss ×' + M.valueTerms[1].looMiss.toFixed(2) + '</td></tr>' +
-    '<tr><td>Category · ' + esc(row.category ?? 'none') + '</td><td class="num">×' + row.cat_mult.toFixed(2) + '</td><td class="num">' + money(row.conditional_usd) + '</td><td>shrunk effect (κ=40) · half of held-out caps fall in P25–P75 ' + money(row.implied_p25) + '–' + money(row.implied_p75) + '</td></tr>' +
+    '<tr><td>Category · ' + esc(row.category ?? 'none') + '</td><td class="num">×' + row.cat_mult.toFixed(2) + '</td><td class="num">' + money(row.conditional_usd) + '</td><td>shrunk effect (κ=40) · ' + (row.cat_comps === 0 ? 'no priced peer in this category, band widened ×' + row.band_mult.toFixed(2) : row.cat_comps + ' priced peer' + (row.cat_comps === 1 ? '' : 's') + ' in category · band scale ×' + row.band_mult.toFixed(2)) + ' · half of held-out caps fall in P25–P75 ' + money(row.implied_p25) + '–' + money(row.implied_p75) + '</td></tr>' +
     '<tr><td><b>= Value if a token launches</b></td><td class="num">—</td><td class="num"><b>' + money(row.conditional_usd) + '</b></td><td></td></tr>' +
     '<tr><td>Token odds</td><td class="num">×' + row.odds.toFixed(2) + '</td><td class="num">' + money(row.implied_value_usd) + '</td><td>' + pct(row.odds) + ' of peers like it record a token · Brier ' + M.oddsTerms[M.oddsTerms.length - 1].wf.toFixed(3) + ' walk-forward</td></tr>' +
     '<tr><td><b>= Implied value</b></td><td class="num">—</td><td class="num"><b>' + money(row.implied_value_usd) + '</b></td><td>rank ' + row.rank_low + '–' + row.rank_high + ' across 200 bootstrap refits</td></tr></table>' +
@@ -516,13 +517,17 @@ function renderModel() {
     '<div class="panel"><h4>Fitted odds weights (logits, ± bootstrap s.e.)</h4><table class="mini"><tr><th>Feature</th><th class="num">Weight</th><th class="num">s.e.</th></tr>' + wRows + '</table>' +
     '<h4 style="margin-top:10px">Calibration, out-of-fold</h4><table class="mini"><tr><th>Predicted band</th><th class="num">Mean pred.</th><th class="num">Observed</th><th class="num">n</th></tr>' +
     M.calibration.map((c) => '<tr><td>' + pct(c.lo) + '–' + pct(c.hi) + '</td><td class="num">' + pct(c.pred) + '</td><td class="num">' + pct(c.obs) + '</td><td class="num">' + c.n + '</td></tr>').join('') + '</table></div></div></div>' +
-    '<div class="model-section"><h3>Range bands</h3><div class="panel"><p>Each row\'s P25–P75 and P10–P90 ranges multiply its implied value by band factors from conformal quantiles of ' + b.n + ' pooled held-out residuals ' +
-    '(5-fold out-of-fold residuals plus expanding-window time residuals, so the band prices regime shift as well as noise): P10 ×' + b.p10.toFixed(2) + ', P25 ×' + b.p25.toFixed(2) + ', P75 ×' + b.p75.toFixed(2) + ', P90 ×' + b.p90.toFixed(1) + '.</p>' +
-    '<table class="mini"><tr><th>Band</th><th class="num">Stated</th><th class="num">Walk-forward (n=' + h.wfN + ')</th><th class="num">Leave-one-out</th></tr>' +
-    '<tr><td>P25–P75</td><td class="num">50%</td><td class="num">' + pct(h.wfCov2575) + '</td><td class="num">' + pct(h.looCov2575) + '</td></tr>' +
-    '<tr><td>P10–P90</td><td class="num">80%</td><td class="num">' + pct(h.wfCov1090) + '</td><td class="num">' + pct(h.looCov1090) + '</td></tr>' +
-    '<tr><td>Within ×3 of the real cap</td><td class="num">—</td><td class="num">' + pct(h.wfWithin3) + '</td><td class="num">' + pct(h.looWithin3) + '</td></tr></table>' +
-    '<p class="fine">Walk-forward coverage runs under the stated level: the latest-listed comps include a few extreme multiples no band calibrated on earlier data covers. The board prints the measured numbers rather than the stated ones.</p></div></div>' +
+    '<div class="model-section"><h3>Range bands</h3><div class="panel"><p>Each row\'s P25–P75 and P10–P90 ranges multiply its implied value by per-row band factors from normalized conformal quantiles of ' + b.n + ' held-out residuals ' +
+    '(leave-one-out, expanding-window time and 5-fold out-of-fold — residuals that mimic pricing a protocol the fit has not seen, listed after the fit\'s data). ' +
+    'Residuals are scaled by category support before quantiles are read: a category backed by n priced comps widens its band by 1 + ' + b.supportA.toFixed(2) + '/(n+1), fitted on the pool (×' + b.multUnseen.toFixed(2) + ' at n=0, ×' + b.multThin.toFixed(2) + ' at n=2, ×' + b.multSupported.toFixed(2) + ' at n=8). ' +
+    'The outer quantiles take the wider of the conformal quantile and a Student-t fit (df=' + b.df + ', median location, MAD-matched scale; normalized t q90 ' + Math.log10(b.tP90).toFixed(2) + ' vs conformal ' + Math.log10(b.confP90).toFixed(2) + ' in log<sub>10</sub> units): the residuals are heavy-tailed, with realized multiples to ×400, and a conformal 90th percentile cannot price tail mass beyond its own order statistic. ' +
+    'Median row factors: P10 ×' + b.p10.toFixed(2) + ', P25 ×' + b.p25.toFixed(2) + ', P75 ×' + b.p75.toFixed(2) + ', P90 ×' + b.p90.toFixed(1) + '; P90/P10 width runs ×' + Math.pow(10, b.wid80Min).toFixed(0) + '–×' + Math.pow(10, b.wid80Max).toFixed(0) + ' across rows.</p>' +
+    '<table class="mini"><tr><th>Band</th><th class="num">Stated</th><th class="num">Walk-forward (n=' + h.wfN + ')</th><th class="num">Rolling-origin (n=' + h.rollN + ')</th><th class="num">Leave-one-out</th></tr>' +
+    '<tr><td>P25–P75</td><td class="num">50%</td><td class="num">' + pct(h.wfCov2575) + '</td><td class="num">' + pct(h.rollCov2575) + '</td><td class="num">' + pct(h.looCov2575) + '</td></tr>' +
+    '<tr><td>P10–P90</td><td class="num">80%</td><td class="num">' + pct(h.wfCov1090) + '</td><td class="num">' + pct(h.rollCov1090) + '</td><td class="num">' + pct(h.looCov1090) + '</td></tr>' +
+    '<tr><td>Within ×3 of the real cap</td><td class="num">—</td><td class="num">' + pct(h.wfWithin3) + '</td><td class="num">—</td><td class="num">' + pct(h.looWithin3) + '</td></tr>' +
+    '<tr><td>Interval score (80%, lower is better)</td><td class="num">—</td><td class="num">' + h.wfIs80.toFixed(2) + '</td><td class="num">' + h.rollIs80.toFixed(2) + '</td><td class="num">' + h.looIs80.toFixed(2) + '</td></tr></table>' +
+    '<p class="fine">Walk-forward calibrates on the earliest 60% of dated comps and tests the rest; rolling-origin recalibrates on every earlier listing and tests the next one, so no single cut carries the claim. Both sit on the stated level. Leave-one-out overcovers: the band is priced for later listings, and same-era predictions are easier than the time extrapolation this board makes. The remaining walk-forward misses are the extreme multiples themselves (×400, ×36, ×12) — an 80% band is supposed to miss one comp in five, and it now misses the right ones. The board prints the measured numbers rather than the stated ones.</p></div></div>' +
     '<div class="model-section"><h3>Farm economics</h3><div class="panel"><p>A plan prices a position of min(plan cap, 0.02% of TVL) held for the chosen horizon with one qualifying action a week. ' +
     'Modelled drop = implied value × drop share × position/TVL (pro-rata: a bigger protocol dilutes a fixed position). Fees = transactions × typical per-transaction gas on the protocol\'s cheapest chain. ' +
     'The hurdle is the T-bill carry (4%/yr) on the position actually priced. <b>Farm now</b> = net of fees clears the carry and pays at least $' + M.farmHourBar + ' per hands-on hour; <b>Marginal</b> = net of fees is positive; <b>Skip</b> = it is not. ' +
@@ -533,7 +538,7 @@ function renderMethod() {
     '<h3>How to read this board</h3>' +
     '<p><b>Implied value</b> is this entry\'s claim, never make.fun\'s: what a token would be worth if the protocol\'s record stayed as it is, stepped down by how often peers like it already record one. ' +
     'It does not predict whether or when a token is issued. A protocol “records no token” in the snapshot — DefiLlama\'s record is not proof it has none.</p>' +
-    '<p><b>Ranges</b> come from held-out residuals of the value model; rank ranges come from 200 bootstrap refits of both models. <b>Farm plans</b> are costed models at the stated plan terms — change the sliders and every verdict re-prices. ' +
+    '<p><b>Ranges</b> come from held-out residuals of the value model (leave-one-out, expanding-window and 5-fold), normalized by category support with a heavy-tail outer edge; rank ranges come from 200 bootstrap refits of both models. <b>Farm plans</b> are costed models at the stated plan terms — change the sliders and every verdict re-prices. ' +
     'Snapshot: ' + esc(M.source) + '. The page refits both models in your browser and checks its recomputation against board.json (see the integrity strip).</p>';
 }
 
