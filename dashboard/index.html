@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Launch Radar — pre-token protocols ranked by implied value</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="masthead">
+  <div class="masthead-inner">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true"></div>
+      <div>
+        <h1>Token Launch Radar</h1>
+        <p class="tagline">Pre-token protocols ranked by what their launch would be worth if the record stayed as it is — and what to do about each one.</p>
+      </div>
+    </div>
+    <div class="masthead-meta" id="masthead-meta"></div>
+  </div>
+</header>
+
+<main>
+  <div id="home-sections">
+    <section class="kpis" id="kpis" aria-label="Model evidence at a glance"></section>
+
+    <p class="formula" id="formula"></p>
+
+    <section class="evidence-grid evidence-compact" aria-label="Held-out evidence, condensed">
+      <div class="panel compact" id="ev-value"></div>
+      <div class="panel compact" id="ev-odds"></div>
+      <div class="panel compact" id="ev-range"></div>
+    </section>
+
+    <div class="integrity" id="integrity" role="status"></div>
+  </div>
+
+  <nav class="tabs" id="tabs" aria-label="Views">
+    <button type="button" data-tab="board" class="tab active">Board</button>
+    <button type="button" data-tab="ledger" class="tab">Ledger · all protocols</button>
+    <button type="button" data-tab="comps" class="tab">Live tokens · priced comps</button>
+    <button type="button" data-tab="model" class="tab">Model &amp; validation</button>
+  </nav>
+
+  <section id="view-board">
+    <div class="controls" id="controls"></div>
+    <p class="board-summary" id="board-summary"></p>
+    <div class="table-wrap">
+      <table class="board" id="board-table">
+        <colgroup><col class="c-rank"><col class="c-proto"><col class="c-tvl"><col class="c-chg"><col class="c-age"><col class="c-odds"><col class="c-cond"><col class="c-imp"><col class="c-verdict"><col></colgroup>
+        <thead>
+          <tr>
+            <th># · Range</th><th>Protocol</th><th>TVL</th><th>7D</th><th>No-token age</th>
+            <th>Token odds</th><th>If it launches</th><th>Implied value · P25–P75</th>
+            <th>Verdict · net of fees</th><th>Net/hour</th>
+          </tr>
+        </thead>
+        <tbody id="board-body"></tbody>
+      </table>
+    </div>
+    <div id="closest-marginals"></div>
+  </section>
+
+  <section id="view-detail" hidden></section>
+
+  <section id="view-ledger" hidden>
+    <div class="controls">
+      <label>Disposition
+        <select id="ledger-filter">
+          <option value="">All 758 protocols</option>
+          <option value="ranked-watchlist">Ranked · watchlist</option>
+          <option value="ranked-offlist">Ranked · off-list</option>
+          <option value="ranked-early">Ranked · early</option>
+          <option value="live-comp">Live token · priced comp</option>
+          <option value="live-nocap">Live token · no usable cap</option>
+          <option value="aside">Set aside</option>
+        </select>
+      </label>
+      <label>Search <input type="search" id="ledger-search" placeholder="name, slug, category…"></label>
+    </div>
+    <p class="board-summary" id="ledger-summary"></p>
+    <div class="table-wrap">
+      <table class="board">
+        <thead><tr><th>Protocol</th><th>Category</th><th>TVL</th><th>Disposition</th><th>Why</th></tr></thead>
+        <tbody id="ledger-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="view-comps" hidden>
+    <p class="board-summary" id="comps-summary"></p>
+    <div class="table-wrap">
+      <table class="board">
+        <thead><tr><th>Token</th><th>Category</th><th>TVL</th><th>Market cap</th><th>Cap/TVL</th><th>Held-out model</th><th>Miss</th></tr></thead>
+        <tbody id="comps-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="view-model" hidden>
+    <section class="evidence-grid model-grid" id="model-panels"></section>
+    <div id="model-detail"></div>
+  </section>
+
+  <footer class="method" id="method"></footer>
+</main>
+
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
